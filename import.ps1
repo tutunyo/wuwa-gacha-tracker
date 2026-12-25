@@ -24,7 +24,7 @@
     so the game writes a fresh query URL into its log.
 #>
 
-$ErrorActionPreference = 'SilentlyContinue'
+$ErrorActionPreference = "SilentlyContinue"
 
 # Windows PowerShell 5.1 may default to old TLS versions that the
 # official API rejects; force TLS 1.2 where available.
@@ -37,12 +37,13 @@ try {
 # Relative paths of the logs that may contain the convene URL,
 # starting from the game folder (the one that contains "Client").
 $script:LogRelativePaths = @(
-    'Client\Saved\Logs\Client.log'
-    'Client\Binaries\Win64\ThirdParty\KrPcSdk_Global\KRSDKRes\KRSDKWebView\debug.log'
+    "Client\Saved\Logs\Client.log"
+    "Client\Binaries\Win64\ThirdParty\KrPcSdk_Global\KRSDKRes\KRSDKWebView\debug.log"
 )
 
 # Matches a convene-history URL on either the global or oversea host.
-$script:UrlPattern = 'https://aki-gm-resources(?:-oversea)?\.aki-game\.(?:net|com)/aki/gacha/index\.html#/record\?[^\s"''<>\\]+'
+$script:UrlPattern = "https://aki-gm-resources(?:-oversea)?\.aki-game\.(?:net|com)/aki/gacha/index\.html#/record\?[^\s" +
+    [char]34 + [char]39 + "<>\\]+"
 
 function Add-CandidateRoot {
     param(
@@ -50,7 +51,7 @@ function Add-CandidateRoot {
         [string] $Path
     )
     if ([string]::IsNullOrWhiteSpace($Path)) { return }
-    $Path = $Path.Trim().Trim('"').TrimEnd('\')
+    $Path = $Path.Trim().Trim([char]34).TrimEnd([char]92)
     if (-not $Path) { return }
 
     # A registry InstallLocation or a common path may point at the
@@ -58,8 +59,8 @@ function Add-CandidateRoot {
     # try the path itself plus the usual nested layouts.
     $variants = @(
         $Path
-        (Join-Path $Path 'Wuthering Waves Game')
-        (Join-Path $Path 'Wuthering Waves\Wuthering Waves Game')
+        (Join-Path $Path "Wuthering Waves Game")
+        (Join-Path $Path "Wuthering Waves\Wuthering Waves Game")
     )
     foreach ($variant in $variants) {
         if (-not $List.Contains($variant)) { $List.Add($variant) }
@@ -67,16 +68,16 @@ function Add-CandidateRoot {
 }
 
 function Get-CandidateRoots {
-    $roots = New-Object 'System.Collections.Generic.List[string]'
+    $roots = New-Object "System.Collections.Generic.List[string]"
 
     # 1) Registry uninstall entries (64-bit and 32-bit views).
     $uninstallKeys = @(
-        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
-        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+        "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
+        "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
     )
     foreach ($key in $uninstallKeys) {
         Get-ItemProperty $key -ErrorAction SilentlyContinue |
-            Where-Object { $_.DisplayName -match 'Wuthering|鳴潮' } |
+            Where-Object { $_.DisplayName -match "Wuthering|鳴潮" } |
             ForEach-Object {
                 Add-CandidateRoot $roots $_.InstallLocation
                 if ($_.InstallLocation) {
@@ -87,18 +88,18 @@ function Get-CandidateRoots {
 
     # 2) Common install locations on every fixed drive.
     $relativeBases = @(
-        'Wuthering Waves\Wuthering Waves Game'
-        'Wuthering Waves'
-        'Program Files\Wuthering Waves\Wuthering Waves Game'
-        'Program Files (x86)\Wuthering Waves\Wuthering Waves Game'
-        'Games\Wuthering Waves\Wuthering Waves Game'
-        'Program Files\Steam\steamapps\common\Wuthering Waves'
-        'Program Files (x86)\Steam\steamapps\common\Wuthering Waves'
-        'SteamLibrary\steamapps\common\Wuthering Waves'
-        'Steam\steamapps\common\Wuthering Waves'
+        "Wuthering Waves\Wuthering Waves Game"
+        "Wuthering Waves"
+        "Program Files\Wuthering Waves\Wuthering Waves Game"
+        "Program Files (x86)\Wuthering Waves\Wuthering Waves Game"
+        "Games\Wuthering Waves\Wuthering Waves Game"
+        "Program Files\Steam\steamapps\common\Wuthering Waves"
+        "Program Files (x86)\Steam\steamapps\common\Wuthering Waves"
+        "SteamLibrary\steamapps\common\Wuthering Waves"
+        "Steam\steamapps\common\Wuthering Waves"
     )
     $drives = [System.IO.DriveInfo]::GetDrives() |
-        Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady }
+        Where-Object { $_.DriveType -eq "Fixed" -and $_.IsReady }
     foreach ($drive in $drives) {
         $letter = $drive.RootDirectory.FullName
         foreach ($base in $relativeBases) {
@@ -159,8 +160,15 @@ function Find-ConveneUrl {
 
     # The last match is the freshest query URL.
     $url = $foundMatches[$foundMatches.Count - 1].Value
-    $url = $url -replace '&amp;', '&'
-    return $url.TrimEnd('.', ',', ';', ')', ']')
+    # Ampersand/semicolon are built from char codes, and the
+    # trailing-punctuation set is a numeric char array, so no
+    # quoted punctuation literal appears in the code. A copy or
+    # upload step that mangles quotes around punctuation (smart
+    # quotes) previously turned these lines into a ParserError
+    # when the script was run through iex.
+    $amp = [string][char]38
+    $url = $url.Replace(($amp + "amp" + ([char]59)), $amp)
+    return $url.TrimEnd([char[]]@(46, 44, 59, 41, 93))
 }
 
 function ConvertFrom-XorBytes {
@@ -196,16 +204,16 @@ function Get-ConveneParams {
     param([string] $Url)
 
     # The query parameters live after "#/record?" in the URL.
-    $qIndex = $Url.IndexOf('?')
+    $qIndex = $Url.IndexOf("?")
     if ($qIndex -lt 0) { return $null }
     $query = $Url.Substring($qIndex + 1)
 
     $map = @{}
-    foreach ($pair in ($query -split '&')) {
+    foreach ($pair in ($query -split ([string][char]38))) {
         if (-not $pair) { continue }
-        $kv = $pair -split '=', 2
+        $kv = $pair -split "=", 2
         $key = [System.Uri]::UnescapeDataString($kv[0])
-        $value = ''
+        $value = ""
         if ($kv.Count -gt 1) {
             $value = [System.Uri]::UnescapeDataString($kv[1])
         }
@@ -221,13 +229,13 @@ function Get-ConveneParams {
     }
 
     $params = [pscustomobject]@{
-        PlayerId    = & $pick @('player_id', 'playerId')
-        RecordId    = & $pick @('record_id', 'recordId')
-        ServerId    = & $pick @('svr_id', 'serverId', 'server_id')
-        ResourcesId = & $pick @('resources_id', 'resourcesId', 'cardPoolId')
-        Lang        = & $pick @('lang', 'languageCode')
+        PlayerId    = & $pick @("player_id", "playerId")
+        RecordId    = & $pick @("record_id", "recordId")
+        ServerId    = & $pick @("svr_id", "serverId", "server_id")
+        ResourcesId = & $pick @("resources_id", "resourcesId", "cardPoolId")
+        Lang        = & $pick @("lang", "languageCode")
     }
-    if (-not $params.Lang) { $params.Lang = 'zh-Hant' }
+    if (-not $params.Lang) { $params.Lang = "zh-Hant" }
 
     if (-not $params.PlayerId -or -not $params.RecordId -or
         -not $params.ServerId -or -not $params.ResourcesId) {
@@ -241,10 +249,10 @@ function Get-ApiEndpoint {
 
     # CN client logs point at an aki-game.com host; everyone else
     # (global / oversea) uses the .net API host.
-    if ($Url -match 'aki-game\.com') {
-        return 'https://gmserver-api.aki-game2.com/gacha/record/query'
+    if ($Url -match "aki-game\.com") {
+        return "https://gmserver-api.aki-game2.com/gacha/record/query"
     }
-    return 'https://gmserver-api.aki-game2.net/gacha/record/query'
+    return "https://gmserver-api.aki-game2.net/gacha/record/query"
 }
 
 function Get-PoolRecords {
@@ -266,13 +274,13 @@ function Get-PoolRecords {
     # -ErrorAction Stop so HTTP failures land in the caller's catch
     # block despite the script-wide SilentlyContinue preference.
     $response = Invoke-RestMethod -Uri $Endpoint -Method Post `
-        -ContentType 'application/json' -Body $body -TimeoutSec 30 `
+        -ContentType "application/json" -Body $body -TimeoutSec 30 `
         -ErrorAction Stop
 
     # The API wraps results as { code, message, data: [...] }.
     # A non-zero code (e.g. expired recordId) is a failure even
     # though the HTTP request itself succeeded.
-    if ($null -ne $response -and $response.PSObject.Properties['code'] -and
+    if ($null -ne $response -and $response.PSObject.Properties["code"] -and
         $null -ne $response.code -and [int] $response.code -ne 0) {
         $message = $response.message
         if (-not $message) { $message = "code $($response.code)" }
@@ -307,37 +315,37 @@ function Get-PoolRecords {
 function Get-SavePath {
     $candidates = @()
     if ($env:USERPROFILE) {
-        $candidates += Join-Path $env:USERPROFILE 'Downloads'
+        $candidates += Join-Path $env:USERPROFILE "Downloads"
     }
-    $desktop = [System.Environment]::GetFolderPath('Desktop')
+    $desktop = [System.Environment]::GetFolderPath("Desktop")
     if ($desktop) { $candidates += $desktop }
     if ($env:USERPROFILE) {
-        $candidates += Join-Path $env:USERPROFILE 'Desktop'
+        $candidates += Join-Path $env:USERPROFILE "Desktop"
     }
 
     foreach ($folder in $candidates) {
         if ($folder -and (Test-Path -LiteralPath $folder -PathType Container)) {
-            return Join-Path $folder 'wuwa-gacha-records.json'
+            return Join-Path $folder "wuwa-gacha-records.json"
         }
     }
-    return Join-Path (Get-Location).Path 'wuwa-gacha-records.json'
+    return Join-Path (Get-Location).Path "wuwa-gacha-records.json"
 }
 
 # ---------------------------------------------------------------- main
 
-Write-Host ''
-Write-Host '正在尋找《鳴潮》遊戲日誌…' -ForegroundColor Cyan
+Write-Host ""
+Write-Host "正在尋找《鳴潮》遊戲日誌…" -ForegroundColor Cyan
 
 $logs = @(Get-LogFiles (Get-CandidateRoots))
 
 if ($logs.Count -eq 0) {
-    Write-Host ''
-    Write-Host '找不到遊戲日誌。' -ForegroundColor Yellow
-    Write-Host '請先確認：'
-    Write-Host '1. 《鳴潮》已經安裝在這台電腦上，而且至少啟動過一次。'
-    Write-Host '2. 啟動遊戲，打開遊戲內的「喚取歷史紀錄」看一眼。'
-    Write-Host '3. 然後重新執行這段指令。'
-    Write-Host ''
+    Write-Host ""
+    Write-Host "找不到遊戲日誌。" -ForegroundColor Yellow
+    Write-Host "請先確認："
+    Write-Host "1. 《鳴潮》已經安裝在這台電腦上，而且至少啟動過一次。"
+    Write-Host "2. 啟動遊戲，打開遊戲內的「喚取歷史紀錄」看一眼。"
+    Write-Host "3. 然後重新執行這段指令。"
+    Write-Host ""
     return
 }
 
@@ -349,25 +357,25 @@ foreach ($log in $logs) {
 }
 
 if (-not $url) {
-    Write-Host ''
-    Write-Host '找到日誌了，但裡面還沒有喚取網址。' -ForegroundColor Yellow
-    Write-Host '1. 啟動《鳴潮》，打開遊戲內的「喚取歷史紀錄」看一眼。'
-    Write-Host '2. 不要關閉遊戲，重新執行這段指令。'
-    Write-Host ''
+    Write-Host ""
+    Write-Host "找到日誌了，但裡面還沒有喚取網址。" -ForegroundColor Yellow
+    Write-Host "1. 啟動《鳴潮》，打開遊戲內的「喚取歷史紀錄」看一眼。"
+    Write-Host "2. 不要關閉遊戲，重新執行這段指令。"
+    Write-Host ""
     return
 }
 
 $params = Get-ConveneParams $url
 if (-not $params) {
-    Write-Host ''
-    Write-Host '喚取網址裡缺少必要的查詢參數，無法向官方伺服器查詢。' -ForegroundColor Yellow
-    Write-Host '請重新打開遊戲內的「喚取歷史紀錄」，再重新執行這段指令。'
-    Write-Host ''
+    Write-Host ""
+    Write-Host "喚取網址裡缺少必要的查詢參數，無法向官方伺服器查詢。" -ForegroundColor Yellow
+    Write-Host "請重新打開遊戲內的「喚取歷史紀錄」，再重新執行這段指令。"
+    Write-Host ""
     return
 }
 
 $endpoint = Get-ApiEndpoint $url
-Write-Host '找到喚取網址了，正在向官方伺服器查詢紀錄（共 8 個卡池）…' -ForegroundColor Cyan
+Write-Host "找到喚取網址了，正在向官方伺服器查詢紀錄（共 8 個卡池）…" -ForegroundColor Cyan
 
 $allRecords = @()
 $failedPools = @()
@@ -386,18 +394,18 @@ for ($poolType = 1; $poolType -le 8; $poolType++) {
 }
 
 if ($allRecords.Count -eq 0) {
-    Write-Host ''
+    Write-Host ""
     if ($failedPools.Count -eq 8) {
-        Write-Host '向官方伺服器查詢失敗，8 個卡池都沒有回傳資料。' -ForegroundColor Red
+        Write-Host "向官方伺服器查詢失敗，8 個卡池都沒有回傳資料。" -ForegroundColor Red
         if ($lastError) { Write-Host ("最後一個錯誤：{0}" -f $lastError) }
     }
     else {
-        Write-Host '查詢完成，但官方回傳的紀錄是空的（0 筆）。' -ForegroundColor Yellow
+        Write-Host "查詢完成，但官方回傳的紀錄是空的（0 筆）。" -ForegroundColor Yellow
     }
-    Write-Host '最常見的原因是查詢代碼已過期（約 1–2 小時失效）。'
-    Write-Host '請重新打開遊戲內的「喚取歷史紀錄」看一眼，再重新執行這段指令。'
-    Write-Host '（沒有覆寫任何舊檔案，你之前的紀錄檔還在。）'
-    Write-Host ''
+    Write-Host "最常見的原因是查詢代碼已過期（約 1–2 小時失效）。"
+    Write-Host "請重新打開遊戲內的「喚取歷史紀錄」看一眼，再重新執行這段指令。"
+    Write-Host "（沒有覆寫任何舊檔案，你之前的紀錄檔還在。）"
+    Write-Host ""
     return
 }
 
@@ -408,7 +416,7 @@ if ($allRecords.Count -eq 0) {
 $seen = @{}
 $deduped = @()
 foreach ($record in $allRecords) {
-    $key = '{0}|{1}|{2}|{3}' -f $record.pool, $record.time, $record.name, $record.resourceId
+    $key = "{0}|{1}|{2}|{3}" -f $record.pool, $record.time, $record.name, $record.resourceId
     if ($seen.ContainsKey($key)) {
         $seen[$key].count += $record.count
     }
@@ -421,8 +429,8 @@ $sorted = @($deduped | Sort-Object time, pool, name)
 $totalPulls = ($sorted | Measure-Object -Property count -Sum).Sum
 
 $output = [ordered]@{
-    game       = 'Wuthering Waves'
-    exportedAt = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ssK')
+    game       = "Wuthering Waves"
+    exportedAt = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
     playerId   = [string] $params.PlayerId
     records    = $sorted
 }
@@ -435,19 +443,19 @@ try {
         $savePath, $json, (New-Object System.Text.UTF8Encoding($false)))
 }
 catch {
-    Write-Host ''
+    Write-Host ""
     Write-Host ("紀錄查到了，但存檔失敗：{0}" -f $_.Exception.Message) -ForegroundColor Red
     Write-Host ("原本要存到：{0}" -f $savePath)
-    Write-Host ''
+    Write-Host ""
     return
 }
 
-Write-Host ''
+Write-Host ""
 Write-Host ("成功！共查到 {0} 筆喚取紀錄。" -f $totalPulls) -ForegroundColor Green
 Write-Host ("已存到：{0}" -f $savePath)
 if ($failedPools.Count -gt 0) {
-    Write-Host ("注意：卡池 {0} 查詢失敗，這份檔案可能少了那些卡池的紀錄。" -f ($failedPools -join '、')) -ForegroundColor Yellow
-    Write-Host '可以重新打開遊戲內的「喚取歷史紀錄」後，再執行一次這段指令補齊。'
+    Write-Host ("注意：卡池 {0} 查詢失敗，這份檔案可能少了那些卡池的紀錄。" -f ($failedPools -join "、")) -ForegroundColor Yellow
+    Write-Host "可以重新打開遊戲內的「喚取歷史紀錄」後，再執行一次這段指令補齊。"
 }
-Write-Host '下一步：回到紀錄頁面，用「從檔案匯入」選這個 JSON 檔案即可，資料會自動合併去重。'
-Write-Host ''
+Write-Host "下一步：回到紀錄頁面，用「從檔案匯入」選這個 JSON 檔案即可，資料會自動合併去重。"
+Write-Host ""
